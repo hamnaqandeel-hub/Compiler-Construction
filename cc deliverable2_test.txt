@@ -1,0 +1,15 @@
+## WAFHAM test program – Part 2 test file
+begin
+    make number age
+    make decimal price
+    age := 8
+    price := 8.425
+    test (age > 5) then
+        output age + price
+    otherwise
+        output 0
+    end
+    repeat
+        age := age - 1
+    until (age = 0)
+finish

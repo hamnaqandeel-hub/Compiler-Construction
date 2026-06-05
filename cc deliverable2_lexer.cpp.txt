@@ -1,0 +1,539 @@
+#include<iostream.h>
+#include<conio.h>
+#include<fstream.h>
+#include<stdlib.h>
+#include<ctype.h>
+#include<string.h>
+
+// ============================================================
+//  WAFHAM Lexer
+//  Language designed by: Warda, Faryal, Hamna, Maryam
+//  BCS-VI(B) | Compiler Construction
+//  Submitted to: Dr. Bushra Sikander
+// ============================================================
+
+// Tokens of the WAFHAM language
+enum Tokens
+{
+    // Program boundary tokens
+    beginTok, finishTok,
+
+    // Declaration keyword
+    makeTok,
+
+    // Data types
+    numberTok, decimalTok,
+
+    // I/O statement
+    outputTok,
+
+    // Conditional keywords
+    testTok, thenTok, otherwiseTok, endTok,
+
+    // Loop keywords
+    repeatTok, untilTok,
+
+    // Assignment operator  :=
+    assignTok,
+
+    // Relational operators
+    lessTok,          //  <
+    greatTok,         //  >
+    lessEqualTok,     //  =<
+    greatEqualTok,    //  =>
+    equalTok,         //  =
+    notEqualTok,      //  ~=
+
+    // Arithmetic operators
+    plusTok,          //  +
+    minusTok,         //  -
+    mulTok,           //  *
+    divTok,           //  /
+
+    // Logical operators
+    andTok,           //  &
+    orTok,            //  |
+    notTok,           //  ~
+
+    // Punctuations
+    startParenTok,    //  (
+    endParenTok,      //  )
+
+    // Identifier
+    idenTok,
+
+    // Constants
+    intConstTok,
+    realConstTok,
+
+    // Comment (## ...)
+    commentTok,
+
+    // End of file
+    eofTok,
+
+    // Illegal character
+    illegalTok
+};
+
+// Structure for reserved words
+struct resWords
+{
+    char name[10];
+    Tokens tok;
+};
+
+// Table of WAFHAM reserved words (alphabetical order for binary search)
+resWords RWtable[] =
+{
+    {"begin",    beginTok},
+    {"decimal",  decimalTok},
+    {"end",      endTok},
+    {"finish",   finishTok},
+    {"make",     makeTok},
+    {"number",   numberTok},
+    {"otherwise",otherwiseTok},
+    {"output",   outputTok},
+    {"repeat",   repeatTok},
+    {"test",     testTok},
+    {"then",     thenTok},
+    {"until",    untilTok}
+};
+
+// Global variables
+ifstream infile;
+char ch = ' ';
+Tokens token;
+int lineNo = 1, tempLineNo;
+
+const int ID_LENGTH = 16;
+char idenValue[ID_LENGTH + 1];
+
+const int NSRW = 12;   // number of reserved words
+const int LSRW = 9;    // max length of reserved word ("otherwise")
+
+int intValue;
+float floatValue;
+char illegalLexeme;
+
+// Global function prototypes
+void nextCh();
+void nextToken();
+void evaluateNumber();
+void isRSW(char[]);
+void skipComment();
+void printTokens(Tokens);
+
+// ============================================================
+// Main program
+// ============================================================
+void main()
+{
+    char sourceFile[20];
+    clrscr();
+    cout << "Enter path of the WAFHAM source program: ";
+    cin >> sourceFile;
+    infile.open(sourceFile, ios::in);
+    while (!infile)
+    {
+        cout << "Path not found. Re-enter: ";
+        cin >> sourceFile;
+        infile.open(sourceFile, ios::in);
+    }
+    clrscr();
+    cout << "\n\n\tWAFHAM Lexer – Token List\n\n";
+    cout << "Lexemes\t\t\t\tTokens\n\n";
+
+    while (ch != '\0')
+    {
+        nextToken();
+        printTokens(token);
+    }
+    getch();
+    infile.close();
+}
+
+// ============================================================
+// nextCh  – read one character from source file
+// ============================================================
+void nextCh()
+{
+    infile.read(&ch, 1);
+    if (infile.eof())
+        ch = '\0';
+    else if (ch == '\n')
+        lineNo++;
+}
+
+// ============================================================
+// skipComment  – skip ## single-line comment
+//   Called after reading the first '#'
+// ============================================================
+void skipComment()
+{
+    // We already consumed one '#'; expect another '#'
+    nextCh();
+    if (ch == '#')
+    {
+        // Consume rest of line
+        while (ch != '\n' && ch != '\0')
+            nextCh();
+        token = commentTok;
+    }
+    else
+    {
+        // Single '#' is illegal in WAFHAM
+        illegalLexeme = '#';
+        token = illegalTok;
+    }
+}
+
+// ============================================================
+// nextToken  – main lexical analysis function
+// ============================================================
+void nextToken()
+{
+    // Skip whitespace (spaces, tabs, newlines)
+    while (isspace(ch))
+        nextCh();
+
+    // ---------- Identifier or keyword ----------
+    if (isalpha(ch))
+    {
+        char str[ID_LENGTH] = "                ";
+        strcpy(idenValue, str);
+        idenValue[ID_LENGTH] = '\0';
+        int i = 0;
+        token = idenTok;
+        // WAFHAM is case-insensitive: store lowercase
+        idenValue[i] = tolower(ch);
+        idenValue[i + 1] = '\0';
+        nextCh();
+        while (isalpha(ch) || isdigit(ch))
+        {
+            i++;
+            idenValue[i] = tolower(ch);
+            idenValue[i + 1] = '\0';
+            nextCh();
+        }
+        isRSW(idenValue);   // check if it's a reserved word
+    }
+
+    // ---------- Numeric constant ----------
+    else if (isdigit(ch))
+    {
+        token = intConstTok;
+        evaluateNumber();
+    }
+
+    // ---------- Other characters ----------
+    else
+        switch (ch)
+        {
+            // --- Parentheses ---
+            case '(':
+                token = startParenTok;
+                nextCh();
+                break;
+
+            case ')':
+                token = endParenTok;
+                nextCh();
+                break;
+
+            // --- Arithmetic operators ---
+            case '+':
+                token = plusTok;
+                nextCh();
+                break;
+
+            case '-':
+                token = minusTok;
+                nextCh();
+                break;
+
+            case '*':
+                token = mulTok;
+                nextCh();
+                break;
+
+            case '/':
+                token = divTok;
+                nextCh();
+                break;
+
+            // --- Relational / assignment operators ---
+            // ':=' is the assignment operator in WAFHAM
+            case ':':
+                nextCh();
+                if (ch == '=')
+                {
+                    token = assignTok;
+                    nextCh();
+                }
+                else
+                {
+                    illegalLexeme = ':';
+                    token = illegalTok;
+                }
+                break;
+
+            // '<'  – less than
+            case '<':
+                token = lessTok;
+                nextCh();
+                break;
+
+            // '>'  – greater than
+            case '>':
+                token = greatTok;
+                nextCh();
+                break;
+
+            // '='  – could be plain equal (=) or =< or =>
+            case '=':
+                nextCh();
+                if (ch == '<')
+                {
+                    token = lessEqualTok;   // =<
+                    nextCh();
+                }
+                else if (ch == '>')
+                {
+                    token = greatEqualTok;  // =>
+                    nextCh();
+                }
+                else
+                {
+                    token = equalTok;       // plain =
+                }
+                break;
+
+            // '~'  – NOT or ~= (not equal)
+            case '~':
+                nextCh();
+                if (ch == '=')
+                {
+                    token = notEqualTok;    // ~=
+                    nextCh();
+                }
+                else
+                {
+                    token = notTok;         // logical NOT  ~
+                }
+                break;
+
+            // '&'  – logical AND
+            case '&':
+                token = andTok;
+                nextCh();
+                break;
+
+            // '|'  – logical OR
+            case '|':
+                token = orTok;
+                nextCh();
+                break;
+
+            // '#'  – start of comment  ## ...
+            case '#':
+                nextCh();
+                skipComment();
+                // Skip the comment token silently and get the next real token
+                if (token == commentTok)
+                    nextToken();
+                break;
+
+            // End of file
+            case '\0':
+                token = eofTok;
+                break;
+
+            // Illegal character
+            default:
+                illegalLexeme = ch;
+                token = illegalTok;
+                nextCh();
+        }
+}
+
+// ============================================================
+// evaluateNumber  – build integer or real constant value
+// ============================================================
+void evaluateNumber()
+{
+    intValue = ch - 48;
+    nextCh();
+    while (isdigit(ch))
+    {
+        intValue = intValue * 10 + (ch - 48);
+        nextCh();
+    }
+    if (ch == '.')
+    {
+        token = realConstTok;
+        floatValue = (float)intValue;
+        nextCh();
+        for (int i = 10; isdigit(ch); i *= 10)
+        {
+            floatValue = floatValue + (float)(ch - 48) / i;
+            nextCh();
+        }
+    }
+}
+
+// ============================================================
+// isRSW  – binary search in reserved-word table
+// ============================================================
+void isRSW(char item[LSRW + 1])
+{
+    int found = 0;
+    int first = 0;
+    int loc;
+    int last = NSRW - 1;
+    while (first <= last && !found)
+    {
+        loc = (first + last) / 2;
+        if (strcmpi(item, RWtable[loc].name) < 0)
+            last = loc - 1;
+        else if (strcmpi(item, RWtable[loc].name) > 0)
+            first = loc + 1;
+        else
+        {
+            token = RWtable[loc].tok;
+            found = 1;
+        }
+    }
+}
+
+// ============================================================
+// printTokens  – display each token with its lexeme
+// ============================================================
+void printTokens(Tokens t)
+{
+    switch (t)
+    {
+        // Program boundary
+        case beginTok:
+            cout << idenValue << "\t\t\t\t" << "beginTok" << endl;
+            break;
+        case finishTok:
+            cout << idenValue << "\t\t\t\t" << "finishTok" << endl;
+            break;
+
+        // Declaration
+        case makeTok:
+            cout << idenValue << "\t\t\t\t" << "makeTok" << endl;
+            break;
+
+        // Data types
+        case numberTok:
+            cout << idenValue << "\t\t\t\t" << "numberTok" << endl;
+            break;
+        case decimalTok:
+            cout << idenValue << "\t\t\t\t" << "decimalTok" << endl;
+            break;
+
+        // I/O
+        case outputTok:
+            cout << idenValue << "\t\t\t\t" << "outputTok" << endl;
+            break;
+
+        // Conditionals
+        case testTok:
+            cout << idenValue << "\t\t\t\t" << "testTok" << endl;
+            break;
+        case thenTok:
+            cout << idenValue << "\t\t\t\t" << "thenTok" << endl;
+            break;
+        case otherwiseTok:
+            cout << idenValue << "\t\t\t\t" << "otherwiseTok" << endl;
+            break;
+        case endTok:
+            cout << idenValue << "\t\t\t\t" << "endTok" << endl;
+            break;
+
+        // Loops
+        case repeatTok:
+            cout << idenValue << "\t\t\t\t" << "repeatTok" << endl;
+            break;
+        case untilTok:
+            cout << idenValue << "\t\t\t\t" << "untilTok" << endl;
+            break;
+
+        // Operators
+        case assignTok:
+            cout << ":=" << "\t\t\t\t" << "assignTok" << endl;
+            break;
+        case lessTok:
+            cout << "<" << "\t\t\t\t" << "lessTok" << endl;
+            break;
+        case greatTok:
+            cout << ">" << "\t\t\t\t" << "greatTok" << endl;
+            break;
+        case lessEqualTok:
+            cout << "=<" << "\t\t\t\t" << "lessEqualTok" << endl;
+            break;
+        case greatEqualTok:
+            cout << "=>" << "\t\t\t\t" << "greatEqualTok" << endl;
+            break;
+        case equalTok:
+            cout << "=" << "\t\t\t\t" << "equalTok" << endl;
+            break;
+        case notEqualTok:
+            cout << "~=" << "\t\t\t\t" << "notEqualTok" << endl;
+            break;
+        case plusTok:
+            cout << "+" << "\t\t\t\t" << "plusTok" << endl;
+            break;
+        case minusTok:
+            cout << "-" << "\t\t\t\t" << "minusTok" << endl;
+            break;
+        case mulTok:
+            cout << "*" << "\t\t\t\t" << "mulTok" << endl;
+            break;
+        case divTok:
+            cout << "/" << "\t\t\t\t" << "divTok" << endl;
+            break;
+        case andTok:
+            cout << "&" << "\t\t\t\t" << "andTok" << endl;
+            break;
+        case orTok:
+            cout << "|" << "\t\t\t\t" << "orTok" << endl;
+            break;
+        case notTok:
+            cout << "~" << "\t\t\t\t" << "notTok" << endl;
+            break;
+
+        // Punctuations
+        case startParenTok:
+            cout << "(" << "\t\t\t\t" << "startParenTok" << endl;
+            break;
+        case endParenTok:
+            cout << ")" << "\t\t\t\t" << "endParenTok" << endl;
+            break;
+
+        // Identifier
+        case idenTok:
+            cout << idenValue << "\t\t\t\t" << "idenTok" << endl;
+            break;
+
+        // Constants
+        case intConstTok:
+            cout << intValue << "\t\t\t\t" << "intConstTok" << endl;
+            break;
+        case realConstTok:
+            cout << floatValue << "\t\t\t\t" << "realConstTok" << endl;
+            break;
+
+        // End of file
+        case eofTok:
+            cout << "\\" << "0" << "\t\t\t\t" << "eofTok" << endl;
+            break;
+
+        // Illegal character
+        case illegalTok:
+            cout << illegalLexeme << "\t\t\t\t" << "illegalTok" << endl;
+            break;
+    }
+}
